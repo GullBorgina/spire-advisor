@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using MegaCrit.Sts2.Core.Nodes;
 
 namespace SpireAdvisor.Ui;
 
@@ -478,6 +479,45 @@ public sealed class Hud : IDisposable
         _panel.CustomMinimumSize = new Vector2(targetW, 0);
     }
 
+    private Vector2? _soloPosition;
+
+    // Auto placement is temporary. Dragging and the user's saved solo position
+    // remain independent of the changing number and size of peer panels.
+    public void AvoidPartyPanels(bool multiplayer)
+    {
+        if (!multiplayer)
+        {
+            if (_soloPosition is Vector2 original)
+            {
+                _panel.Position = original;
+                _soloPosition = null;
+                ResetSize();
+            }
+            return;
+        }
+        if (_dragging || !Visible) return;
+        var party = NRun.Instance?.GlobalUi?.MultiplayerPlayerContainer;
+        if (party == null || !GodotObject.IsInstanceValid(party) || !party.IsVisibleInTree()) return;
+        Rect2? occupied = null;
+        foreach (var state in party._nodes)
+        {
+            if (!GodotObject.IsInstanceValid(state) || !state.IsVisibleInTree() ||
+                state.Hitbox == null || !GodotObject.IsInstanceValid(state.Hitbox)) continue;
+            Rect2 rect = Highlighter.ScreenRect(state.Hitbox);
+            occupied = occupied?.Merge(rect) ?? rect;
+        }
+        if (!occupied.HasValue) return;
+        Rect2 area = occupied.Value.Grow(10 * _scale);
+        Vector2 size = _panel.Size, vp = GetViewportSize(_panel), pos = _panel.Position;
+        if (!area.Intersects(new Rect2(pos, size))) return;
+        _soloPosition ??= pos;
+        if (vp.X - size.X >= area.End.X) pos.X = vp.X - size.X;
+        else if (size.X <= area.Position.X) pos.X = 0;
+        else if (area.End.Y + size.Y <= vp.Y) pos.Y = area.End.Y;
+        else if (area.Position.Y >= size.Y) pos.Y = area.Position.Y - size.Y;
+        _panel.Position = pos;
+    }
+
     private void ResetSize()
     {
         Vector2 vp = GetViewportSize(_panel);
@@ -586,6 +626,7 @@ public sealed class Hud : IDisposable
             else if (_dragging)
             {
                 _dragging = false;
+                _soloPosition = null;
                 Moved?.Invoke(_panel.Position);
             }
             _panel.AcceptEvent();

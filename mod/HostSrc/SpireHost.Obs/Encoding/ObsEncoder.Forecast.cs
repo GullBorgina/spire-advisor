@@ -178,7 +178,7 @@ public sealed partial class ObsEncoder
         }
         finally
         {
-            LocalContext.NetId = savedNetId;
+            if (_nSeats == 1) LocalContext.NetId = savedNetId;
         }
     }
 
@@ -400,7 +400,7 @@ public sealed partial class ObsEncoder
                                 {
                                     continue;
                                 }
-                                LocalContext.NetId = _run.Players[s].NetId;
+                                if (_nSeats == 1) LocalContext.NetId = _run.Players[s].NetId;
                                 decimal mod = _hooks.ModifyDamage(_run, _cs, _run.Players[s].Creature, enemy, seAmt, ValueProp.Move, null, null, ModifyDamageHookType.All, CardPreviewMode.None);
                                 row[ForecastC.DmgSeat0 + s] = Math.Max(0, (int)mod);
                             }
@@ -432,7 +432,7 @@ public sealed partial class ObsEncoder
                                     {
                                         continue;
                                     }
-                                    LocalContext.NetId = _run.Players[s].NetId;
+                                    if (_nSeats == 1) LocalContext.NetId = _run.Players[s].NetId;
                                     decimal mod = _hooks.ModifyDamage(_run, _cs, _run.Players[s].Creature, enemy, basePlusStr, ValueProp.Move, null, null, ModifyDamageHookType.All, CardPreviewMode.None);
                                     row[ForecastC.DmgSeat0 + s] = Math.Max(0, (int)mod);
                                 }
@@ -454,7 +454,7 @@ public sealed partial class ObsEncoder
                                 {
                                     continue;
                                 }
-                                LocalContext.NetId = _run.Players[s].NetId;
+                                if (_nSeats == 1) LocalContext.NetId = _run.Players[s].NetId;
                                 decimal vulnMult = 1.5m;
                                 DebilitatePower? deb = FindPowerFast<DebilitatePower>(target);
                                 if (deb != null)

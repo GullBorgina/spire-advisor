@@ -100,6 +100,7 @@ public static class InputLog
 
     private static void PreEnqueue(GameAction action)
     {
+        if (LocalSeat.Multiplayer && action.OwnerId != MegaCrit.Sts2.Core.Context.LocalContext.NetId) return;
         switch (action)
         {
             case PlayCardAction pc:
@@ -130,9 +131,8 @@ public static class InputLog
             return;
         }
         RunState? run = RunManager.Instance?.DebugOnlyGetState();
-        if (run != null && run.Players.Count == 1)
+        if (run != null && LocalSeat.TryResolve(run, out Player player, out _))
         {
-            Player player = run.Players[0];
             if (entry is MerchantPotionEntry pe
                 && (pe.Model == null || !player.HasOpenPotionSlots || !Hook.ShouldProcurePotion(run, player.Creature.CombatState, pe.Model, player)))
             {
@@ -153,7 +153,7 @@ public static class InputLog
             return;
         }
         RunState? run = RunManager.Instance?.DebugOnlyGetState();
-        if (run != null && run.Players.Count == 1 && !RoomDecisions.IsTakeEffective(reward, run.Players[0], run))
+        if (run != null && LocalSeat.TryResolve(run, out Player player, out _) && !RoomDecisions.IsTakeEffective(reward, player, run))
         {
             return;
         }

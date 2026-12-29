@@ -82,7 +82,7 @@ public static class SelectionCapture
     public static int PatchCount { get; private set; }
 
     /// <summary>The newest prompt whose Task is not complete; completed prompts are dropped.</summary>
-    public static SelectionPrompt? Top()
+    public static SelectionPrompt? Top(Player? chooser = null)
     {
         for (int i = _open.Count - 1; i >= 0; i--)
         {
@@ -91,7 +91,11 @@ public static class SelectionCapture
                 _open.RemoveAt(i);
             }
         }
-        return _open.Count == 0 ? null : _open[_open.Count - 1];
+        for (int i = _open.Count - 1; i >= 0; i--)
+        {
+            if (chooser == null || ReferenceEquals(_open[i].Player, chooser)) return _open[i];
+        }
+        return null;
     }
 
     public static void Clear() => _open.Clear();
@@ -701,8 +705,9 @@ public static class AsyncActivityTracker
         }
     }
 
-    private static void AfterRelicObtain(Task<RelicModel>? __result)
+    private static void AfterRelicObtain(Task<RelicModel>? __result, Player __1)
     {
+        if (LocalSeat.Multiplayer && !MegaCrit.Sts2.Core.Context.LocalContext.IsMe(__1)) return;
         if (__result != null && !__result.IsCompleted)
         {
             _relicObtains.Add(__result);

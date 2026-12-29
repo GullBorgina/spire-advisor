@@ -156,6 +156,12 @@ public sealed class AutoPlay
 
     public void Tick(AdvisorLoop loop, double nowMs, bool paused = false)
     {
+        if (LocalSeat.Multiplayer)
+        {
+            Enabled = false;
+            ResetPending();
+            return;
+        }
         _lastTickMs = nowMs;
 
         // Always remember the player's actual mode, character, ascension & rotating Dread flag even before F10 Auto-Play

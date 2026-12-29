@@ -152,7 +152,11 @@ public static class UiLocator
                 else if (a.Verb == Verb.ChooseOption)
                 {
                     var holders = t._relicCollection != null && GodotObject.IsInstanceValid(t._relicCollection) ? t._relicCollection.HoldersInUse : null;
-                    Add(into, holders != null && a.Source.Index >= 0 && a.Source.Index < holders.Count ? holders[a.Source.Index] : null, 0);
+                    if (LocalSeat.Multiplayer)
+                        Add(into, holders?.FirstOrDefault(h => GodotObject.IsInstanceValid(h) && h.IsEnabled &&
+                            h.Index == a.Source.Index && ReferenceEquals(h.Relic, a.Source.Relic)), 0);
+                    else
+                        Add(into, holders != null && a.Source.Index >= 0 && a.Source.Index < holders.Count ? holders[a.Source.Index] : null, 0);
                 }
                 else
                 {
@@ -283,7 +287,7 @@ public static class UiLocator
             return;
         }
         List<NEventOptionButton> buttons = ev.Layout.OptionButtons.Where(b => GodotObject.IsInstanceValid(b) && b.Option != null && !b.IsQueuedForDeletion()).ToList();
-        Add(into, a.Verb == Verb.Proceed ? buttons.FirstOrDefault(b => b.IsVisibleInTree()) : buttons.FirstOrDefault(b => ReferenceEquals(b.Option, a.Source.EventOption)), 0);
+        Add(into, a.Verb == Verb.Proceed ? buttons.FirstOrDefault(b => b.IsVisibleInTree() && (!LocalSeat.Multiplayer || b.Option.IsProceed)) : buttons.FirstOrDefault(b => ReferenceEquals(b.Option, a.Source.EventOption)), 0);
     }
 
     private static void Shop(LegalAction a, List<UiTarget> into)
@@ -344,6 +348,19 @@ public static class UiLocator
         if (combat == null || !GodotObject.IsInstanceValid(combat))
         {
             return null;
+        }
+        if (target.Creature.IsPlayer && LocalSeat.Multiplayer)
+        {
+            var panel = NRun.Instance?.GlobalUi?.MultiplayerPlayerContainer;
+            if (panel != null && GodotObject.IsInstanceValid(panel))
+            {
+                foreach (var state in panel._nodes)
+                {
+                    if (GodotObject.IsInstanceValid(state) && state.IsVisibleInTree() &&
+                        ReferenceEquals(state.Player, target.Creature.Player) && state.Hitbox != null && GodotObject.IsInstanceValid(state.Hitbox) && state.Hitbox.IsVisibleInTree())
+                        return state.Hitbox;
+                }
+            }
         }
         return combat.GetCreatureNode(target.Creature)?.Hitbox;
     }
@@ -477,7 +494,7 @@ public sealed class Highlighter
                 string pct = (ranked[rank].prob * 100).ToString(ranked[rank].prob >= 0.995 ? "0" : "0.0") + "%";
                 m.Badge.Text = t.Role == 1
                     ? (zh ? "目标" : "target")
-                    : rank == 0 ? (auto ? (zh ? "自动 " : "auto ") : (zh ? "推荐 " : "best ")) + pct : (rank + 1) + "  " + pct;
+                    : rank == 0 ? (auto && !LocalSeat.Multiplayer ? (zh ? "自动 " : "auto ") : (zh ? "推荐 " : "best ")) + pct : (rank + 1) + "  " + pct;
                 Color c = rank == 0 ? Hud.Gold : new Color(0.55f, 0.80f, 0.86f);
                 m.Style.BorderColor = t.Role == 1 ? new Color(0.92f, 0.43f, 0.35f) : c;
                 m.Style.BgColor = rank == 0 && t.Role == 0 ? new Color(Hud.Gold, 0.10f) : new Color(0, 0, 0, 0);
@@ -498,6 +515,38 @@ public sealed class Highlighter
             }
         }
         Update(0);
+    }
+
+    // MEND has a second, native targeting phase. These badges identify the
+    // legal recipients, without inventing a ranked action or a combat row.
+    public void MarkRestTargets()
+    {
+        var room = NRun.Instance?.RestSiteRoom;
+        var targets = NRun.Instance?.GlobalUi?.TargetManager;
+        var run = MegaCrit.Sts2.Core.Runs.RunManager.Instance?.DebugOnlyGetState();
+        if (!Enabled || room == null || targets?.IsInSelection != true ||
+            !LocalSeat.TryResolve(run, out _, out int local)) return;
+        for (int s = 0; s < run!.Players.Count; s++)
+        {
+            if (s == local) continue;
+            var character = room.GetCharacterForPlayer(run.Players[s]);
+            if (character == null || !GodotObject.IsInstanceValid(character) ||
+                !targets.AllowedToTargetNode(character)) continue;
+            Control hit = character.Hitbox;
+            if (hit == null || !GodotObject.IsInstanceValid(hit) || !hit.IsVisibleInTree()) continue;
+            Mark m = Next();
+            m.Node = hit;
+            m.Role = 1;
+            m.Rank = 1;
+            m.BadgeOnly = !ReferenceEquals(targets.HoveredNode, character);
+            m.Style.BgColor = new Color(0, 0, 0, 0);
+            m.Style.BorderColor = Hud.Good;
+            m.Style.ShadowSize = 0;
+            m.Style.SetBorderWidthAll(Math.Max(1, (int)(2 * _scale)));
+            m.Badge.Text = $"P{s + 1}";
+            m.Badge.AddThemeColorOverride("font_color", Hud.Cream);
+            ((StyleBoxFlat)m.Badge.GetThemeStylebox("normal")).BgColor = new Color(0.08f, 0.32f, 0.24f);
+        }
     }
 
     private Mark Next()
@@ -574,6 +623,14 @@ public sealed class Highlighter
                     pos.Y = r.End.Y + pad + 2 * _scale;
                 }
             }
+            if (LocalSeat.Multiplayer && (n is NMapPoint or NEventOptionButton ||
+                n is MegaCrit.Sts2.Core.Nodes.Screens.TreasureRoomRelic.NTreasureRoomRelicHolder))
+            {
+                // Leave the vote icons and their animations unobscured.
+                pos.X = r.Position.X - bs.X - 4 * _scale;
+                if (pos.X < 0) pos.X = r.End.X + 4 * _scale;
+                pos.Y = r.Position.Y + (r.Size.Y - bs.Y) * 0.5f;
+            }
             if (vp.X > 0)
             {
                 pos.X = Math.Clamp(pos.X, 0, Math.Max(0, vp.X - bs.X));
@@ -588,7 +645,7 @@ public sealed class Highlighter
     }
 
     /// <summary>The node's bounding box in viewport coordinates (the space of the mod's CanvasLayer), rotation / scale included.</summary>
-    private static Rect2 ScreenRect(Control c)
+    internal static Rect2 ScreenRect(Control c)
     {
         Rect2 own = OwnRect(c);
         if (own.Size.X >= 4 && own.Size.Y >= 4)

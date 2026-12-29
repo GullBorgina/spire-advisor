@@ -108,7 +108,7 @@ public static class Labels
             case Verb.Travel:
             {
                 MapPoint mp = a.Source.MapPoint;
-                return T("路线 ", "Go ") + Side(d, mp) + T(" · ", " · ") + PointType(mp.PointType) + T("（第", " (row ") + (mp.coord.row + 1) + T("行）", ")");
+                return (d.Episode.Run.Players.Count > 1 ? T("投票 ", "Vote ") : T("路线 ", "Go ")) + Side(d, mp) + T(" · ", " · ") + PointType(mp.PointType) + T("（第", " (row ") + (mp.coord.row + 1) + T("行）", ")");
             }
             case Verb.SelectCard:
             {
@@ -181,6 +181,7 @@ public static class Labels
                 RestSiteOption o = a.Source.RestOption;
                 return o.OptionId switch
                 {
+                    "MEND" => Text(o.Title) + T(" · 选择队友", " · choose an ally"),
                     "HEAL" => T("休息", "Rest"),
                     "SMITH" => T("锻造 (升级)", "Smith"),
                     _ => Text(o.Title),
@@ -190,10 +191,10 @@ public static class Labels
             {
                 EventOption o = a.Source.EventOption;
                 string title = Text(o.Title);
-                return T("选项 ", "Option ") + (a.Source.Index + 1) + ": " + (title.Length > 0 ? title : o.TextKey);
+                return (d.Context is EventContext ev && ev.SeatVotes.Count > 0 ? T("投票 ", "Vote ") : T("选项 ", "Option ")) + (a.Source.Index + 1) + ": " + (title.Length > 0 ? title : o.TextKey);
             }
             case RefKind.TreasureRelic:
-                return T("拿取 ", "Take ") + Text(a.Source.Relic.Title);
+                return (d.Episode.Run.Players.Count > 1 ? T("投票 ", "Vote ") : T("拿取 ", "Take ")) + Text(a.Source.Relic.Title);
             case RefKind.Bundle:
             {
                 IReadOnlyList<CardModel> cards = (IReadOnlyList<CardModel>)a.Source.Object!;
@@ -241,12 +242,22 @@ public static class Labels
     {
         if (a.Target.IsNone)
         {
+            if (d.Episode.Run.Players.Count > 1 && a.Verb == Verb.PlayCard &&
+                a.Source.Card.TargetType == MegaCrit.Sts2.Core.Entities.Cards.TargetType.AllAllies)
+                return T(" -> 全体友方", " -> all allies");
             return "";
         }
         Creature c = a.Target.Creature;
         if (c.IsPlayer)
         {
-            return T(" -> 自己", " -> self");
+            var players = d.Episode.Run.Players;
+            for (int i = 0; i < players.Count; i++)
+            {
+                if (!ReferenceEquals(players[i].Creature, c)) continue;
+                if (i == d.ActingSeat) return T(" -> 自己", " -> self");
+                return T(" -> 队友 ", " -> ally ") + $"P{i + 1} · " + CharacterName(players[i].Character.Id.Entry);
+            }
+            return T(" -> 玩家", " -> player");
         }
         string name = c.Name;
         int same = 0, mine = 0;

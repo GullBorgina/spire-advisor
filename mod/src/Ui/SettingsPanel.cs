@@ -321,7 +321,7 @@ public sealed class SettingsPanel : IDisposable
         AddTogglePill(toggleFlow, zh ? $"自动爬塔 ({cfg.AutoplayKey})" : $"Auto-Play ({cfg.AutoplayKey})",
             _getAutoplayEnabled,
             v => { _setAutoplayEnabled(v); Changed?.Invoke(); },
-            expand: false);
+            expand: false, soloOnly: true);
 
         AddTogglePill(toggleFlow, zh ? $"画面高亮 ({cfg.HighlightKey})" : $"Highlights ({cfg.HighlightKey})",
             () => _cfg.HighlightEnabled,
@@ -331,17 +331,17 @@ public sealed class SettingsPanel : IDisposable
         AddTogglePill(toggleFlow, zh ? $"单步辅助 ({cfg.AssistKey})" : $"Assist ({cfg.AssistKey})",
             () => _cfg.AssistClickEnabled,
             v => { _cfg.AssistClickEnabled = v; NotifyChanged(immediateSave: true); },
-            expand: false);
+            expand: false, soloOnly: true);
 
         AddTogglePill(toggleFlow, zh ? "结算后自动开新局" : "Auto-Restart After Run",
             () => _cfg.AutoplayAutoRestart,
             v => { _cfg.AutoplayAutoRestart = v; NotifyChanged(immediateSave: true); },
-            expand: false);
+            expand: false, soloOnly: true);
 
         AddTogglePill(toggleFlow, zh ? "自动运行时后台保活" : "Background Keep-Alive",
             () => _cfg.BackgroundKeepAlive,
             v => { _cfg.BackgroundKeepAlive = v; NotifyChanged(immediateSave: true); },
-            expand: false);
+            expand: false, soloOnly: true);
 
         AddTogglePill(toggleFlow, zh ? "顶栏实时胜率" : "Top-Bar Win Rate",
             () => _cfg.ShowTopbarWinrate,
@@ -1189,7 +1189,7 @@ public sealed class SettingsPanel : IDisposable
         };
     }
 
-    private void AddTogglePill(Control parent, string label, Func<bool> getter, Action<bool> setter, bool expand = true)
+    private void AddTogglePill(Control parent, string label, Func<bool> getter, Action<bool> setter, bool expand = true, bool soloOnly = false)
     {
         Color accent = Hud.ThemeAccent;
         Color accentDim = Hud.ThemeAccentDim;
@@ -1206,8 +1206,9 @@ public sealed class SettingsPanel : IDisposable
 
         void Sync()
         {
-            bool on = getter();
-            string state = Labels.Chinese ? (on ? "● 开" : "○ 关") : (on ? "● ON" : "○ OFF");
+            b.Disabled = soloOnly && Game.LocalSeat.Multiplayer;
+            bool on = !b.Disabled && getter();
+            string state = b.Disabled ? (Labels.Chinese ? "仅单人" : "Solo only") : Labels.Chinese ? (on ? "● 开" : "○ 关") : (on ? "● ON" : "○ OFF");
             b.Text = $"{label}  {state}";
             b.AddThemeColorOverride("font_color", on ? Hud.Good : Hud.Muted);
             b.AddThemeColorOverride("font_hover_color", on ? Hud.Good : Hud.Cream);

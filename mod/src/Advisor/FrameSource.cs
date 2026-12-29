@@ -23,7 +23,7 @@ public sealed class FrameSource
     public const int Calc6r6ResetFlags = 268434203;
 
     /// <summary>
-    /// Bitmask of all single-seat RESET flags supported by this encoder (v1..Calc6r6, including bit 27 = Calc6r6Truth).
+    /// Bitmask of all advisor RESET flags supported by this encoder (v1..Calc6r6, including bit 27 = Calc6r6Truth).
     /// </summary>
     public const int SupportedResetFlagsMask =
         0x3F
@@ -159,7 +159,7 @@ public sealed class FrameSource
     /// </summary>
     public static int SanitizeResetFlags(int flags)
     {
-        // Keep only defined single-seat flags supported by this encoder (explicitly allowing bit 27 = Calc6r6Truth).
+        // Keep only defined advisor flags supported by this encoder (explicitly allowing bit 27 = Calc6r6Truth).
         flags &= SupportedResetFlagsMask;
         // Fail closed: never emit KnownDrawPositions (bit 11) unless all 15 draw-pile hooks installed cleanly.
         if (!DrawKnowledgeTracker.IsFullyInstalled)
@@ -167,6 +167,17 @@ public sealed class FrameSource
             flags &= ~ResetFlag.KnownDrawPositions;
         }
         return flags;
+    }
+
+    private int _viewSeat = -1;
+
+    public void SetView(int seat)
+    {
+        if (_viewSeat == seat) return;
+        _viewSeat = seat;
+        Encoder.Options = EncoderOptions.FromResetFlags(EffectiveResetFlags, seat < 0 ? 0 : 1, seat);
+        ClassProvider.Options.ViewMode = seat < 0 ? 0 : 1;
+        ClassProvider.Options.ViewSeat = seat;
     }
 
     public bool ApplyResetFlags(int flags) => SetResetFlags(flags);
@@ -192,7 +203,7 @@ public sealed class FrameSource
             }
         }
         EffectiveResetFlags = effective;
-        Encoder.Options = EncoderOptions.FromResetFlags(effective, 0, -1);
+        Encoder.Options = EncoderOptions.FromResetFlags(effective, _viewSeat < 0 ? 0 : 1, _viewSeat);
         return true;
     }
 

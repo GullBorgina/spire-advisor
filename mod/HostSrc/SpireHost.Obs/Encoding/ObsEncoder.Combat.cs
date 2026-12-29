@@ -342,7 +342,7 @@ public sealed partial class ObsEncoder
         }
         finally
         {
-            LocalContext.NetId = savedNetId;
+            if (_nSeats == 1) LocalContext.NetId = savedNetId;
         }
         int n = _w.Count(T.Powers) - first;
         if (n > 0)
@@ -393,7 +393,7 @@ public sealed partial class ObsEncoder
             {
                 continue;
             }
-            LocalContext.NetId = _run.Players[s].NetId;
+            if (_nSeats == 1) LocalContext.NetId = _run.Players[s].NetId;
             if (pw.IsVisible)
             {
                 mask |= 1 << s;
@@ -433,7 +433,7 @@ public sealed partial class ObsEncoder
         }
         finally
         {
-            LocalContext.NetId = savedNetId;
+            if (_nSeats == 1) LocalContext.NetId = savedNetId;
         }
         _w.Set(T.Creatures, ownerRow, CreatureC.IntentOff, first);
         _w.Set(T.Creatures, ownerRow, CreatureC.IntentCnt, _w.Count(T.Intents) - first);
@@ -463,7 +463,7 @@ public sealed partial class ObsEncoder
                     continue;
                 }
                 // AttackIntent.GetSingleDamage computes against LocalContext.GetMe (MonsterMoves.Intents/AttackIntent.cs:84-93)
-                LocalContext.NetId = _run.Players[s].NetId;
+                if (_nSeats == 1) LocalContext.NetId = _run.Players[s].NetId;
                 row[IntentC.DmgSeat0 + s] = _hooks.SingleDamage(attack, NoCreatures, enemy);
             }
         }

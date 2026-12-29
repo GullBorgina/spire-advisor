@@ -65,6 +65,7 @@ public sealed class AdvisorLoop : IDisposable
     private double _nextScan;
 
     // ---- the decision point on screen ----
+    private object? _askedRoom;
     private ulong _lastHash;
     private int _lastEpisode = -1;
     private int _step;
@@ -179,6 +180,7 @@ public sealed class AdvisorLoop : IDisposable
             () => _autoPlay.Enabled,
             en =>
             {
+                if (en && LocalSeat.Multiplayer) return;
                 if (_autoPlay.Enabled != en)
                 {
                     _autoPlay.Enabled = en;
@@ -199,7 +201,7 @@ public sealed class AdvisorLoop : IDisposable
             _autoPlay.ApplyConfig(_cfg);
             _marks.Enabled = _cfg.HighlightEnabled;
             _topBarWinRate.Enabled = _cfg.ShowTopbarWinrate;
-            _topBarWinRate.Sync(IsInSoloRun());
+            _topBarWinRate.Sync(HasLocalPlayer());
             _lastMarked = -1;
             RefreshBackgroundGuard();
             Render();
@@ -261,14 +263,14 @@ public sealed class AdvisorLoop : IDisposable
             _contextLine = ContextLine(AskDecision, LastScan);
         }
         _lastMarked = -1;
-        _topBarWinRate.Sync(IsInSoloRun());
+        _topBarWinRate.Sync(HasLocalPlayer());
         UpdateHeaderModel();
         UpdateMismatchWarning();
         if (_shownState is ScanState.NoRun or ScanState.Multiplayer)
         {
             if (_shownState == ScanState.Multiplayer)
             {
-                _hud.SetStatus(Labels.Chinese ? "多人对局：暂不支持" : "multiplayer run: not supported");
+                _hud.SetStatus(Labels.Chinese ? "多人对局 · 等待连接和本地玩家" : "Co-op · waiting for connection and local player");
             }
             else if (!_client.Connected)
             {
@@ -297,7 +299,7 @@ public sealed class AdvisorLoop : IDisposable
         try { _client.Dispose(); } catch { }
     }
 
-    private bool IsInSoloRun()
+    private bool HasLocalPlayer()
     {
         RunManager? rm = RunManager.Instance;
         if (rm == null || !rm.IsInProgress)
@@ -305,12 +307,12 @@ public sealed class AdvisorLoop : IDisposable
             return false;
         }
         RunState? state = rm.DebugOnlyGetState();
-        return state != null && state.Players.Count == 1;
+        return LocalSeat.TryResolve(state, out _, out _);
     }
 
     private void RefreshBackgroundGuard()
     {
-        BackgroundGuard.SetActive(_cfg.BackgroundKeepAlive && _autoPlay.Enabled);
+        BackgroundGuard.SetActive(_cfg.BackgroundKeepAlive && _autoPlay.Enabled && !LocalSeat.Multiplayer);
     }
 
     private static Key ParseKeyOrDefault(string? name, Key fallback) =>
@@ -336,6 +338,13 @@ public sealed class AdvisorLoop : IDisposable
                 RebuildUiNow();
             }
             double now = _clock.Elapsed.TotalMilliseconds;
+            if (LocalSeat.Multiplayer && _autoPlay.Enabled)
+            {
+                _autoPlay.Enabled = false;
+                _autoPlay.ResetPending();
+                RefreshBackgroundGuard();
+                _settings.RefreshFromConfig();
+            }
             Keys();
             CheckReconnect();
             PollControlReplies();
@@ -345,16 +354,17 @@ public sealed class AdvisorLoop : IDisposable
                 _runPwin = null;
                 _topBarWinRate.SetWinRate(null);
             }
-            _topBarWinRate.Sync(IsInSoloRun());
+            _topBarWinRate.Sync(HasLocalPlayer());
             if (now >= _nextScan)
             {
                 _nextScan = now + _cfg.ScanIntervalMs;
                 Step(now);
+                _hud.AvoidPartyPanels(LocalSeat.Multiplayer);
                 didStep = true;
             }
             if (_settings.Visible)
             {
-                if (_lastMarked >= 0)
+                if (_lastMarked >= 0 || LocalSeat.Multiplayer)
                 {
                     _marks.Clear();
                     _lastMarked = -1;
@@ -391,6 +401,14 @@ public sealed class AdvisorLoop : IDisposable
         }
         catch (Exception e)
         {
+            if (LocalSeat.Multiplayer)
+            {
+                _serial++;
+                ResetRunState();
+                _marks.Clear();
+                _hud.ClearRows();
+                _hud.SetContext("");
+            }
             string msg = e.GetType().Name + ": " + e.Message;
             if (msg != _lastError)
             {
@@ -496,9 +514,9 @@ public sealed class AdvisorLoop : IDisposable
         try
         {
             RunState? run = RunManager.Instance?.DebugOnlyGetState();
-            if (run != null && run.Players.Count == 1 && run.Players[0]?.Character?.Id != null)
+            if (LocalSeat.TryResolve(run, out var me, out _) && me.Character?.Id != null)
             {
-                return Labels.NormalizeCharacterId(run.Players[0].Character.Id.Entry);
+                return Labels.NormalizeCharacterId(me.Character.Id.Entry);
             }
         }
         catch { }
@@ -519,7 +537,7 @@ public sealed class AdvisorLoop : IDisposable
                 return GameMode.None;
             }
             RunState? run = rm.DebugOnlyGetState();
-            if (run != null && run.Players.Count == 1)
+            if (run != null && LocalSeat.TryResolve(run, out _, out _))
             {
                 return run.GameMode;
             }
@@ -959,7 +977,7 @@ public sealed class AdvisorLoop : IDisposable
         {
             AssistTop();
         }
-        if (ap && !_autoplayDown)
+        if (ap && !_autoplayDown && !LocalSeat.Multiplayer)
         {
             _autoPlay.Enabled = !_autoPlay.Enabled;
             _autoPlay.ResetPending();
@@ -987,6 +1005,7 @@ public sealed class AdvisorLoop : IDisposable
     /// <summary>Applies the recommended action of the current decision (only when assist_click_enabled is true).</summary>
     public bool AssistTop()
     {
+        if (LocalSeat.Multiplayer) return false;
         JsonObject? reply = AskReply;
         Decision? d = AskDecision;
         if (reply == null || d == null || Assist == null)
@@ -1020,6 +1039,7 @@ public sealed class AdvisorLoop : IDisposable
         _shownAutoIndex = -1;
         _ranked.Clear();
         _lastMarked = -1;
+        _askedRoom = null;
         _asked.Clear();
         _askedLabels.Clear();
         _askedOpen = false;
@@ -1047,11 +1067,12 @@ public sealed class AdvisorLoop : IDisposable
         LastScan = r;
         if (r.State is ScanState.NoRun or ScanState.Multiplayer)
         {
+            if (_shownState != r.State) _serial++;
             ResetRunState();
             _shownState = r.State;
             if (r.State == ScanState.Multiplayer)
             {
-                _hud.SetStatus(Labels.Chinese ? "多人对局：暂不支持" : "multiplayer run: not supported");
+                _hud.SetStatus(Labels.Chinese ? "多人对局 · 等待连接和本地玩家" : "Co-op · waiting for connection and local player");
                 _hud.SetQuickActions(null);
             }
             else if (!_client.Connected)
@@ -1074,9 +1095,23 @@ public sealed class AdvisorLoop : IDisposable
         }
         if (r.State == ScanState.Busy)
         {
+            if (LocalSeat.Multiplayer && _shownState != ScanState.Busy)
+            {
+                _serial++;
+                _shownState = ScanState.Busy;
+                _lastHash = 0;
+                _reply = null;
+                _shownSerial = -1;
+                _ranked.Clear();
+                _hud.ClearRows();
+                _hud.SetQuickActions(null);
+                _hud.SetContext("");
+                _hud.SetMetrics(null, null, null, null, null);
+            }
             AskDecision = null;
             _marks.Clear();
             _lastMarked = -1;
+            if (r.Note == "choose ally" && !_settings.Visible) _marks.MarkRestTargets();
             ConnectionStatus(Labels.Chinese ? "等待中 · " + BusyText(r.Note) : "waiting · " + r.Note);
             UpdateMismatchWarning();
             return;
@@ -1091,7 +1126,8 @@ public sealed class AdvisorLoop : IDisposable
         }
         bool isMapPeek = r.State == ScanState.Ask
             && d.Kind == DecisionKind.Map
-            && (r.MapPeek || (_askedOpen && _askedKind != DecisionKind.Map && InputLog.Events.Count == 0));
+            && (r.MapPeek || (d.Episode.Run.Players.Count == 1 && _askedOpen &&
+                _askedKind != DecisionKind.Map && InputLog.Events.Count == 0));
         long t0 = Stopwatch.GetTimestamp();
         int encodedStep = (_skipNextStepIncrement && r.State == ScanState.Ask && !isMapPeek && _step > 0) ? _step : _step + 1;
         byte[] frame = _frames.Encode(d, episode, encodedStep, _autoSteps);
@@ -1114,7 +1150,13 @@ public sealed class AdvisorLoop : IDisposable
         }
         bool uiConfirmHold = r.State == ScanState.Auto && r.UiOnly;
         bool returnToAsked = r.State == ScanState.Ask && !isMapPeek && _askedOpen && hash == _askedHash && InputLog.Events.Count == 0;
-        bool holdAsked = uiConfirmHold || isMapPeek || returnToAsked;
+        // Public peer votes, damage and status changes refresh the suggestion,
+        // but do not consume a local action or commit the recurrent history.
+        bool peerRefresh = d.Episode.Run.Players.Count > 1 && _askedOpen &&
+            ReferenceEquals(_askedRoom, d.Episode.Run.CurrentRoom) &&
+            _askedKind == d.Kind && d.Kind != DecisionKind.CardSelect &&
+            InputLog.Events.Count == 0 && r.State == ScanState.Ask;
+        bool holdAsked = uiConfirmHold || isMapPeek || returnToAsked || peerRefresh;
         if (returnToAsked && _askedStep > 0 && encodedStep != _askedStep)
         {
             frame = _frames.Encode(d, episode, _askedStep, _autoSteps);
@@ -1156,7 +1198,7 @@ public sealed class AdvisorLoop : IDisposable
         {
             req.Header["game_mode"] = runGameMode;
         }
-        bool advanceAsk = r.State == ScanState.Ask && !isMapPeek && !returnToAsked;
+        bool advanceAsk = r.State == ScanState.Ask && !holdAsked;
         int loggedPrev = advanceAsk ? _prevAction : -1;
         if (advanceAsk)
         {
@@ -1180,6 +1222,7 @@ public sealed class AdvisorLoop : IDisposable
             _asked.AddRange(d.Actions);
             _askedLabels.Clear();
             _askedLabels.AddRange(_shownLabels);
+            _askedRoom = d.Episode.Run.Players.Count > 1 ? d.Episode.Run.CurrentRoom : null;
             _askedKind = d.Kind;
             _askedSelection = r.Selection;
             _askedPicked = r.Selection != null ? (int[])r.Selection.Context.OptionPicked.Clone() : Array.Empty<int>();
@@ -1626,6 +1669,7 @@ public sealed class AdvisorLoop : IDisposable
         {
             return;
         }
+        if (_shownState == ScanState.Busy) return;
         string kind = Labels.Kind(_shownKind);
         JsonObject? reply = _shownSerial == _serial ? _reply : null;
         string? uxEv = reply?["ux_guard_event"]?.GetValue<string>();
@@ -1645,7 +1689,7 @@ public sealed class AdvisorLoop : IDisposable
                     : (Labels.Chinese ? " · [UXGuard 先领遗物再选牌]" : " · [UXGuard claim relic before card]"),
             _ => "",
         };
-        _hud.SetContext((_shownState == ScanState.Auto
+        _hud.SetContext((_shownState == ScanState.Auto && !LocalSeat.Multiplayer
             ? kind + (Labels.Chinese ? " · 自动推进（训练时不询问模型）" : " · auto-advanced (not asked in training)")
             : kind + _contextLine) + uxNote);
         if (reply == null)
@@ -1679,6 +1723,7 @@ public sealed class AdvisorLoop : IDisposable
         // single-action policy order (firstOrder) so HUD Top-1, gold highlight, F9 AssistTop, and F10 AutoPlay
         // ALWAYS agree on the exact same action.
         List<(HudRow row, int count, int first, int firstOrder)> merged = new List<(HudRow, int, int, int)>();
+        bool multiplayer = LocalSeat.Multiplayer;
         for (int i = 0; i < acts.Count; i++)
         {
             JsonObject a = (JsonObject)acts[i]!;
@@ -1686,7 +1731,7 @@ public sealed class AdvisorLoop : IDisposable
             string text = row < _shownLabels.Count ? _shownLabels[row] : "#" + row;
             double prob = (double)a["prob"]!, delta = (double)a["delta_logit"]!;
             bool banned = a["banned"]?.GetValue<bool>() == true;
-            int k = merged.FindIndex(m => m.row.Text == text && m.row.Banned == banned && Math.Abs(m.row.DeltaLogit - delta) < 1e-5);
+            int k = multiplayer ? -1 : merged.FindIndex(m => m.row.Text == text && m.row.Banned == banned && Math.Abs(m.row.DeltaLogit - delta) < 1e-5);
             if (k >= 0)
             {
                 HudRow r0 = merged[k].row;
@@ -1789,9 +1834,11 @@ public sealed class AdvisorLoop : IDisposable
         bool zh = Labels.Chinese;
         RunState? run = d.Episode?.Run;
         string floor = run == null ? "" : (zh ? $" · 第{run.CurrentActIndex + 1}幕 {run.TotalFloor}层" : $" · act {run.CurrentActIndex + 1} floor {run.TotalFloor}");
+        if (run?.Players.Count > 1)
+            floor = $"P{d.ActingSeat + 1}/{run.Players.Count}" + (zh ? " · 联机只读" : " · Co-op advice") + floor;
         if (d.Context is CombatContext cc && cc.State != null)
         {
-            var pcs = run?.Players[0].PlayerCombatState;
+            var pcs = run?.Players[d.ActingSeat].PlayerCombatState;
             return floor + (zh ? $" · 回合 {cc.State.RoundNumber}" : $" · turn {cc.State.RoundNumber}") + (pcs != null ? (zh ? $" · 能量 {pcs.Energy}" : $" · energy {pcs.Energy}") : "");
         }
         if (d.Context is CardSelectContext sc)
@@ -1803,6 +1850,14 @@ public sealed class AdvisorLoop : IDisposable
 
     private static string BusyText(string note) => note switch
     {
+        "ReadyToEndTurn" => "已结束回合，等待队友",
+        "NotInExtraTurn" => "队友额外回合",
+        "Dead" => "本地角色已倒下",
+        "choose ally" => "请选择要帮助的队友",
+        "waiting for next act" => "已准备，等待队友进入下一幕",
+        "event voting" => "等待事件投票",
+        "map transition" => "等待路线确认",
+        "treasure voting" => "等待遗物分配",
         "EnemySide" => "敌方回合",
         "ExecutorRunning" or "QueueNotEmpty" or "busy" => "动作执行中",
         "EndingPlayerTurn" => "回合结束中",

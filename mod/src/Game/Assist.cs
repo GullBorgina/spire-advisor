@@ -55,7 +55,7 @@ public static class Assist
 
     public static void Apply(Decision d, int index)
     {
-        if (Running)
+        if (Running || LocalSeat.Multiplayer || d.Episode?.Run.Players.Count > 1)
         {
             return;
         }
@@ -323,6 +323,7 @@ public static class Assist
     /// </summary>
     public static bool TryDismissFtueModal()
     {
+        if (LocalSeat.Multiplayer) return false;
         try
         {
             if (NModalContainer.Instance?.OpenModal is not NFtue ftue || !GodotObject.IsInstanceValid(ftue) || ftue.IsQueuedForDeletion())

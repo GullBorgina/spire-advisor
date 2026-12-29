@@ -66,11 +66,11 @@ public sealed class TopBarWinRate : IDisposable
     /// Ensures the node is attached to the active run's <see cref="NTopBar"/> immediately to the left of
     /// <see cref="NTopBar.Timer"/>, and keeps visibility &amp; text synchronized. Safe to call every frame.
     /// </summary>
-    public void Sync(bool inSoloRun)
+    public void Sync(bool hasLocalPlayer)
     {
         try
         {
-            NTopBar? topBar = inSoloRun ? NRun.Instance?.GlobalUi?.TopBar : null;
+            NTopBar? topBar = hasLocalPlayer ? NRun.Instance?.GlobalUi?.TopBar : null;
             if (topBar == null || !GodotObject.IsInstanceValid(topBar))
             {
                 if (_root != null && GodotObject.IsInstanceValid(_root))
@@ -89,7 +89,8 @@ public sealed class TopBarWinRate : IDisposable
                 return;
             }
 
-            if (!_enabled)
+            // On narrow co-op displays leave the number in the advisor HUD.
+            if (!_enabled || (SpireAdvisor.Game.LocalSeat.Multiplayer && topBar.GetViewportRect().Size.X < 1440))
             {
                 if (_root != null && GodotObject.IsInstanceValid(_root))
                 {

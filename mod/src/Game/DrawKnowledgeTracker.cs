@@ -226,6 +226,9 @@ public static class DrawKnowledgeTracker
         }
     }
 
+    private static bool Remote(Player player) =>
+        LocalSeat.Multiplayer && !MegaCrit.Sts2.Core.Context.LocalContext.IsMe(player);
+
     private static RunContext? CurrentCtx() => IsFullyInstalled ? Entry.Loop?.CurrentRunContextFromHook : null;
 
     // -----------------------------------------------------------------------------------------------------
@@ -257,7 +260,7 @@ public static class DrawKnowledgeTracker
     private static void ModifyShuffleOrderPrefix(Player player, List<CardModel> cards, bool isInitialShuffle, out ShufflePreState? __state)
     {
         __state = null;
-        if (isInitialShuffle || player == null || cards == null)
+        if (isInitialShuffle || player == null || cards == null || Remote(player))
         {
             return;
         }
@@ -424,7 +427,7 @@ public static class DrawKnowledgeTracker
                     }
                 }
             }
-            if (owner == null || validCount == 0)
+            if (owner == null || validCount == 0 || Remote(owner))
             {
                 return;
             }
@@ -573,7 +576,7 @@ public static class DrawKnowledgeTracker
         foreach (CardTransformation t in transformations)
         {
             CardModel orig = t.Original;
-            if (orig?.Pile?.Type != PileType.Draw || orig.Owner == null)
+            if (orig?.Pile?.Type != PileType.Draw || orig.Owner == null || Remote(orig.Owner))
             {
                 continue;
             }
@@ -625,7 +628,7 @@ public static class DrawKnowledgeTracker
 
     private static void PileAddPostfix(CardPile __instance, CardModel card, int index, int __state)
     {
-        if (__instance.Type != PileType.Draw || card?.Owner == null)
+        if (__instance.Type != PileType.Draw || card?.Owner == null || Remote(card.Owner))
         {
             return;
         }
@@ -760,7 +763,7 @@ public static class DrawKnowledgeTracker
 
     private static void PileRemovePrefix(CardPile __instance, CardModel card)
     {
-        if (__instance.Type != PileType.Draw || card?.Owner == null)
+        if (__instance.Type != PileType.Draw || card?.Owner == null || Remote(card.Owner))
         {
             return;
         }
@@ -826,7 +829,7 @@ public static class DrawKnowledgeTracker
 
     private static void MoveToTopPostfix(CardPile __instance, CardModel card)
     {
-        if (__instance.Type != PileType.Draw || card?.Owner == null)
+        if (__instance.Type != PileType.Draw || card?.Owner == null || Remote(card.Owner))
         {
             return;
         }
@@ -835,7 +838,7 @@ public static class DrawKnowledgeTracker
 
     private static void MoveToBottomPostfix(CardPile __instance, CardModel card)
     {
-        if (__instance.Type != PileType.Draw || card?.Owner == null)
+        if (__instance.Type != PileType.Draw || card?.Owner == null || Remote(card.Owner))
         {
             return;
         }

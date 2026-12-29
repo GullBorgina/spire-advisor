@@ -79,6 +79,8 @@ def _pack_obs_frame(
     creatures: list[tuple[int, int, int, int]] | None = None,
     options: list[tuple[int, int, int]] | list[tuple[int, int, int, int, int, int]] | None = None,
     seats: list[tuple[int, int, int]] | None = None,  # (seat, char_id, draw_count)
+    local_seat: int | None = None,
+    action_targets: list[int] | None = None,
     cards: list[tuple[int, int, int, int, int]] | None = None,  # (zone, pos, count, card_id, upgrade)
     relics: list[tuple[int, int, int, int]] | None = None,  # (zone, seat, relic_id, flags)
     map_nodes: int = 0,
@@ -115,6 +117,11 @@ def _pack_obs_frame(
     gvals[int(S.G.KIND)] = kind
     gvals[int(S.G.KIND_SUB)] = kind_sub
     gvals[int(S.G.N_SEATS)] = len(seats) if seats else 1
+    if local_seat is not None:
+        assert seats and 0 <= local_seat < len(seats)
+        gvals[int(S.G.ACTING_SEAT)] = local_seat
+        gvals[int(S.G.VIEW_MODE)] = 1
+        gvals[int(S.G.VIEW_SEAT)] = local_seat
     gvals[int(S.G.GAME_MODE)] = game_mode
     gvals[int(S.G.IN_COMBAT)] = 1 if in_combat else 0
     gvals[int(S.G.TOTAL_FLOOR)] = floor
@@ -134,6 +141,11 @@ def _pack_obs_frame(
             s_arr[i, int(S.SeatCol.CHARACTER_ID)] = char_id
             s_arr[i, int(S.SeatCol.DRAW_COUNT)] = draw_cnt
             s_arr[i, int(S.SeatCol.CREATURE_ROW)] = 0 if len(creatures) > 0 else -1
+            if local_seat is not None:
+                s_arr[i, int(S.SeatCol.CREATURE_ROW)] = next(
+                    (row for row, c in enumerate(creatures) if c[0] == seat_i), -1
+                )
+                s_arr[i, int(S.SeatCol.PRIVATE_VISIBLE)] = int(seat_i == local_seat)
             if potion_slots > 0:
                 s_arr[i, int(S.SeatCol.POTION_SLOTS)] = potion_slots
             if seat_gold != 0:
@@ -146,7 +158,7 @@ def _pack_obs_frame(
         c_arr[:, int(S.CardCol.VAR_OFF)] = -1
         for i, (zone, pos, cnt, cid, up) in enumerate(cards):
             c_arr[i, int(S.CardCol.ZONE)] = zone
-            c_arr[i, int(S.CardCol.SEAT)] = 0
+            c_arr[i, int(S.CardCol.SEAT)] = local_seat or 0
             c_arr[i, int(S.CardCol.POS)] = pos
             c_arr[i, int(S.CardCol.COUNT)] = cnt
             c_arr[i, int(S.CardCol.CARD_ID)] = cid
@@ -168,7 +180,7 @@ def _pack_obs_frame(
         p_arr[:, int(S.PotionCol.VAR_OFF)] = -1
         for i, (zone, slot, pid) in enumerate(potions):
             p_arr[i, int(S.PotionCol.ZONE)] = zone
-            p_arr[i, int(S.PotionCol.SEAT)] = 0
+            p_arr[i, int(S.PotionCol.SEAT)] = local_seat or 0
             p_arr[i, int(S.PotionCol.SLOT)] = slot
             p_arr[i, int(S.PotionCol.POTION_ID)] = pid
         tables[int(S.Table.POTIONS)] = p_arr
@@ -233,6 +245,10 @@ def _pack_obs_frame(
             act_arr[i, int(S.ActionCol.SRC_TABLE)] = act[2]
         if len(act) >= 4:
             act_arr[i, int(S.ActionCol.AUX)] = act[3]
+    if local_seat is not None:
+        act_arr[:, int(S.ActionCol.SEAT)] = local_seat
+    if action_targets is not None:
+        act_arr[:, int(S.ActionCol.TGT_ROW)] = action_targets
     tables[int(S.Table.ACTIONS)] = act_arr
 
     if options is not None:
@@ -1236,6 +1252,34 @@ class TestInferAndServerResilience(unittest.TestCase):
             self.assertEqual(infer_character_from_ckpt_name(d / "opaque.pt"), "FOOL")
             discovered2 = discover_character_ckpts(d)
             self.assertEqual(discovered2["FOOL"].name, "opaque.pt")
+
+    def test_multiplayer_local_seat_switch_and_peer_refresh(self) -> None:
+        vocab = Vocab(make_synthetic_vocab())
+        catalog = Catalog(make_synthetic_catalog(vocab, seed=1), vocab)
+        with tempfile.TemporaryDirectory() as td:
+            folder = Path(td)
+            silent = folder / "silent_v1.pt"
+            _save_synthetic_ckpt(silent, version=10)
+            _save_synthetic_ckpt(folder / "ironclad_v2.pt", version=20)
+            engine = AdvisorEngine(silent, device="cpu", weights="ema", rules_mode="free",
+                                   models_dir=folder, allow_auto_switch=True)
+            for n in (2, 3, 4):
+                for local in range(n):
+                    with self.subTest(players=n, local=local):
+                        seats = [(i, vocab["character"].index["IRONCLAD" if i == local else "SILENT"],
+                                  5 if i == local else -1) for i in range(n)]
+                        for peek in (False, True):
+                            frame = _pack_obs_frame(
+                                vocab_hash=vocab.hash, catalog_hash=catalog.hash, step_id=int(peek),
+                                seats=seats, local_seat=local, map_nodes=10,
+                                creatures=[(i, 1, 45, 0) for i in range(n)] + [(-1, 1, 60 - int(peek), 0)],
+                                action_targets=[(local + 1) % n, -1],
+                            )
+                            reply = engine.infer(req_id=1 + int(peek), game=f"coop-{n}-{local}",
+                                                 frame_bytes=frame, peek=peek)
+                            self.assertTrue(reply["ok"])
+                            self.assertEqual(reply["model"], "ironclad_v2")
+                            self.assertEqual(len(reply["actions"]), 2)
 
     def test_hot_add_corrupt_auto_switch_and_startup_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as td:
